@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>佳明专属算号与统计后台</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f7f6; color: #333; padding: 20px; display: flex; justify-content: center; }
+        .container { background: white; width: 100%; max-width: 550px; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        h2 { text-align: center; color: #2c3e50; margin-top: 0; }
+        .input-group { display: flex; gap: 10px; margin-bottom: 20px; }
+        input { flex: 1; padding: 12px; font-size: 16px; border: 2px solid #ddd; border-radius: 6px; text-transform: uppercase; outline: none; transition: border 0.3s; }
+        input:focus { border-color: #3498db; }
+        button { padding: 12px 20px; font-size: 16px; border: none; border-radius: 6px; cursor: pointer; color: white; font-weight: bold; transition: opacity 0.2s; }
+        button:hover { opacity: 0.8; }
+        .btn-generate { background-color: #3498db; }
+        .btn-copy { background-color: #2ecc71; }
+        .btn-clear { background-color: #e74c3c; font-size: 14px; padding: 8px 15px; width: 100%; margin-top: 10px; }
+        .result-box { background: #f8f9f9; padding: 20px; border-radius: 8px; text-align: center; margin-bottom: 20px; border: 1px dashed #ccc; }
+        .code-display { font-size: 32px; font-weight: bold; color: #e74c3c; letter-spacing: 2px; margin: 10px 0; }
+        .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 20px; }
+        .stat-card { background: #ecf0f1; padding: 15px; border-radius: 8px; text-align: center; }
+        .stat-num { font-size: 24px; font-weight: bold; color: #2c3e50; display: block; margin-top: 5px; }
+        
+        /* 新增：历史列表样式 */
+        .history-section { margin-top: 25px; border-top: 1px solid #eee; padding-top: 20px; }
+        .history-list { list-style: none; padding: 0; margin: 0; max-height: 250px; overflow-y: auto; border: 1px solid #eee; border-radius: 8px; }
+        .history-item { display: flex; justify-content: space-between; align-items: center; padding: 12px 15px; border-bottom: 1px solid #f9f9f9; transition: background 0.2s; }
+        .history-item:hover { background: #fdfdfd; }
+        .history-item:last-child { border-bottom: none; }
+        .history-time { font-size: 12px; color: #95a5a6; margin-right: 15px; min-width: 80px; display: inline-block;}
+        .history-info { flex: 1; font-size: 15px; color: #34495e; }
+        .history-info b { color: #e74c3c; }
+        .btn-delete { background-color: #e74c3c; font-size: 12px; padding: 6px 12px; border-radius: 4px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>🔑 专属算号后台</h2>
+    
+    <div class="input-group">
+        <input type="text" id="watchId" maxlength="4" placeholder="输入 4 位 ID (如 76F8)" autocomplete="off">
+        <button class="btn-generate" onclick="generateCode()">生成激活码</button>
+    </div>
+
+    <div class="result-box">
+        <div style="font-size: 14px; color: #7f8c8d;">本次生成的激活码</div>
+        <div class="code-display" id="currentCode">------</div>
+        <button class="btn-copy" id="copyBtn" onclick="copyToClipboard()" style="display: none;">一键复制</button>
+    </div>
+
+    <h3 style="margin-top: 25px;">📊 激活统计</h3>
+    <div class="stats-grid">
+        <div class="stat-card">今日激活<span class="stat-num" id="statDay">0</span></div>
+        <div class="stat-card">本周激活<span class="stat-num" id="statWeek">0</span></div>
+        <div class="stat-card">本月激活<span class="stat-num" id="statMonth">0</span></div>
+        <div class="stat-card">本年激活<span class="stat-num" id="statYear">0</span></div>
+    </div>
+    
+    <div class="history-section">
+        <h3 style="margin-top: 0; margin-bottom: 15px;">📜 最近激活记录</h3>
+        <ul class="history-list" id="historyList">
+            </ul>
+    </div>
+
+    <button class="btn-clear" style="margin-top: 25px;" onclick="clearAllData()">⚠ 清空所有统计与历史数据</button>
+</div>
+
+<script>
+    // 初始化本地数据库。针对老数据格式做兼容处理。
+    let db = JSON.parse(localStorage.getItem('garmin_activations')) || { history: [] };
+    
+    // 数据格式升级：把以前只存时间戳的老数据，转换成带 ID 和 Code 的新对象格式
+    db.history = db.history.map(item => {
+        if (typeof item === 'number') {
+            return { id: '未知', code: '未知', ts: item };
+        }
+        return item;
+    });
+
+    function saveDB() {
+        localStorage.setItem('garmin_activations', JSON.stringify(db));
+        updateUI();
+    }
+
+    function generateCode() {
+        let idStr = document.getElementById('watchId').value.trim().toUpperCase();
+        if (idStr.length !== 4) {
+            alert("请输入完整的 4 位设备 ID！");
+            return;
+        }
+
+        // 核心加密算法
+        let code = (idStr.charCodeAt(0) * 13) + 
+                   (idStr.charCodeAt(1) * 37) + 
+                   (idStr.charCodeAt(2) * 59) + 
+                   (idStr.charCodeAt(3) * 97) + 88888;
+
+        // 【更新】将新记录插入到历史列表的【最前面】(unshift)
+        db.history.unshift({
+            id: idStr,
+            code: code,
+            ts: new Date().getTime()
+        });
+        
+        saveDB();
+
+        // 更新界面当前激活码
+        document.getElementById('currentCode').innerText = code;
+        document.getElementById('copyBtn').style.display = 'inline-block';
+        document.getElementById('copyBtn').innerText = '一键复制';
+        document.getElementById('watchId').value = ''; 
+    }
+
+    function copyToClipboard() {
+        let codeText = document.getElementById('currentCode').innerText;
+        if (codeText === '------') return;
+        
+        navigator.clipboard.writeText(codeText).then(() => {
+            let btn = document.getElementById('copyBtn');
+            btn.innerText = '✅ 已复制';
+            setTimeout(() => { btn.innerText = '一键复制'; }, 2000);
+        });
+    }
+
+    // 【新增】单独删除记录的功能
+    function deleteRecord(index) {
+        let item = db.history[index];
+        // 弹出带详情的二次确认框
+        if(confirm(`⚠ 确定要删除这条记录吗？\n\n激活信息：ID ${item.id} ➔ 密码 ${item.code}\n\n注意：删除后，顶部的统计数量会自动减少。`)) {
+            db.history.splice(index, 1); // 删除对应项
+            saveDB(); // 保存并刷新UI
+        }
+    }
+
+    function clearAllData() {
+        if(confirm("⚠ 警告：确定要彻底清空所有统计数据和历史列表吗？此操作不可恢复！")) {
+            db = { history: [] };
+            document.getElementById('currentCode').innerText = '------';
+            document.getElementById('copyBtn').style.display = 'none';
+            saveDB();
+        }
+    }
+
+    function updateUI() {
+        let now = new Date();
+        let today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        
+        let dayOfWeek = now.getDay() || 7; 
+        let weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek + 1).getTime();
+        let monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+        let yearStart = new Date(now.getFullYear(), 0, 1).getTime();
+
+        let counts = { day: 0, week: 0, month: 0, year: 0 };
+
+        // 刷新列表 HTML
+        let listHTML = '';
+        if (db.history.length === 0) {
+            listHTML = '<li style="text-align:center; color:#999; padding: 20px;">暂无任何激活记录</li>';
+        }
+
+        db.history.forEach((item, index) => {
+            // 统计计数
+            if (item.ts >= today) counts.day++;
+            if (item.ts >= weekStart) counts.week++;
+            if (item.ts >= monthStart) counts.month++;
+            if (item.ts >= yearStart) counts.year++;
+
+            // 格式化时间 (例如：03-22 15:30)
+            let dateObj = new Date(item.ts);
+            let month = (dateObj.getMonth() + 1).toString().padStart(2, '0');
+            let day = dateObj.getDate().toString().padStart(2, '0');
+            let hours = dateObj.getHours().toString().padStart(2, '0');
+            let mins = dateObj.getMinutes().toString().padStart(2, '0');
+            let timeStr = `${month}-${day} ${hours}:${mins}`;
+
+            // 生成列表条目
+            listHTML += `
+                <li class="history-item">
+                    <span class="history-time">${timeStr}</span>
+                    <span class="history-info">激活：ID <b>${item.id}</b> ➔ 密码 <b>${item.code}</b></span>
+                    <button class="btn-delete" onclick="deleteRecord(${index})">删除</button>
+                </li>
+            `;
+        });
+
+        // 渲染列表
+        document.getElementById('historyList').innerHTML = listHTML;
+
+        // 渲染统计
+        document.getElementById('statDay').innerText = counts.day;
+        document.getElementById('statWeek').innerText = counts.week;
+        document.getElementById('statMonth').innerText = counts.month;
+        document.getElementById('statYear').innerText = counts.year;
+    }
+
+    // 页面加载时立刻刷新数据
+    updateUI();
+</script>
+
+</body>
+</html>
